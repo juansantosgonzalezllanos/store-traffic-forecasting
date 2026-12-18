@@ -163,6 +163,7 @@ def archive_previous(output_base: Path, model_base: Path, current: str, period: 
             if p.name not in kept and p.name not in stuck:
                 name = f"{'outputs' if base == output_base else 'models'}/{p.name}"
                 try:
+                    _make_writable(p)   # flags first: rmtree cannot recover from a folder it may not open
                     shutil.rmtree(p, onexc=_writable_and_retry)
                     deleted.append(name)
                 except OSError as e:
@@ -173,16 +174,30 @@ def archive_previous(output_base: Path, model_base: Path, current: str, period: 
             "hand_made": hand_made}
 
 
+def _writable(p: Path) -> None:
+    """Add owner read and write (and, for a folder, the right to open it) to what p already allows. On Windows only
+    the write bit counts: it clears the read-only flag. On Linux a folder without the open bit cannot be emptied."""
+    extra = stat.S_IREAD | stat.S_IWRITE | (stat.S_IEXEC if p.is_dir() else 0)
+    os.chmod(p, stat.S_IMODE(p.stat().st_mode) | extra)
+
+
 def _writable_and_retry(func, path, _exc) -> None:
-    """OneDrive marks synced folders read-only, so rmdir is refused (2026-12-07): clear the flag and retry once."""
-    os.chmod(path, stat.S_IWRITE)
+    """OneDrive marks synced folders read-only, so rmdir is refused (2026-12-07): clear the flag and retry once.
+    The folder holding the path too: removing an entry needs its folder writable (Linux)."""
+    p = Path(path)
+    for q in (p.parent, p):
+        if q.exists():
+            _writable(q)
     func(path)
 
 
 def _make_writable(folder: Path) -> None:
-    """Clear the read-only flag OneDrive puts on a synced folder and everything in it."""
-    for p in [folder, *folder.rglob("*")]:
-        os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
+    """Clear the read-only flag OneDrive puts on a synced folder and everything in it (top down, so every folder is
+    open before it is walked)."""
+    _writable(folder)
+    for root, dirs, files in os.walk(folder):
+        for name in dirs + files:
+            _writable(Path(root) / name)
 
 
 def _move(src: Path, dest: Path) -> None:
