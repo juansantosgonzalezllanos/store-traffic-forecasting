@@ -1,6 +1,5 @@
-# Data: everything under data/ is local, except the committed synthetic sample (raw files only)
-data/*
-!data/sample/
+# Data: data/ holds code (io.py, sources/, feature_engineering/, canonical/), committed.
+# Under data/sample/ only the synthetic raw files are committed; processed data, models and outputs stay local.
 data/sample/*
 !data/sample/raw/
 data/sample/raw/**/~$*

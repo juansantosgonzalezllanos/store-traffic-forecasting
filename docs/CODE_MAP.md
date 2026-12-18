@@ -37,7 +37,7 @@ Where to start: the monthly run (section 1) is the whole pipeline in order. [`mo
 
 | Module | What it does | Used by | Tests | Config | Data | Step |
 |---|---|---|---|---|---|---|
-| [`run_monthly.py`](../run_monthly.py) | The monthly production run in one command (plan step 8, Juan 2026-12-07). The run book is docs/operations.md; this script is its steps 2-6. | `generate_code_map` | `test_run_monthly.py` | – | `outputs/evaluation/live`, `outputs/logs`, `raw/store_master` | – |
+| [`run_monthly.py`](../run_monthly.py) | The monthly production run in one command (plan step 8, Juan 2026-12-07). The run book is docs/operations.md; this script is its steps 2-6. | `generate_code_map`, `replay_monthly_runs` | `test_run_monthly.py` | – | `outputs/evaluation/live`, `outputs/logs`, `raw/store_master` | – |
 
 ### `data/sources/`: Source builders: raw files the business keeps, checked and completed
 
@@ -1265,7 +1265,9 @@ happened (live monitoring, notebook 04). On real data the runs accumulate by the
     python scripts/replay_monthly_runs.py             # the archive's keep_previous month-ends (5)
     python scripts/replay_monthly_runs.py --months 3
 
-Runs are production runs, so the code must be committed (forecast.py stops otherwise). Each takes a few minutes.
+First it brings the data up to date (run_monthly.py's steps from store_events to canonical), so it also works on a fresh
+checkout. Runs are production runs, so the code must be committed (forecast.py stops otherwise). Each takes a few
+minutes.
 ```
 
 ### `scripts/results_table.py`

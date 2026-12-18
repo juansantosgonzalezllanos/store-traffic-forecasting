@@ -9,7 +9,9 @@ happened (live monitoring, notebook 04). On real data the runs accumulate by the
     python scripts/replay_monthly_runs.py             # the archive's keep_previous month-ends (5)
     python scripts/replay_monthly_runs.py --months 3
 
-Runs are production runs, so the code must be committed (forecast.py stops otherwise). Each takes a few minutes.
+First it brings the data up to date (run_monthly.py's steps from store_events to canonical), so it also works on a fresh
+checkout. Runs are production runs, so the code must be committed (forecast.py stops otherwise). Each takes a few
+minutes.
 """
 
 from __future__ import annotations
@@ -24,6 +26,9 @@ import pandas as pd
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from data.io import canonical_path, models_config  # noqa: E402
+from run_monthly import CONDITIONS, STEPS  # noqa: E402
+
+DATA_STEPS = ["store_events", "disruptions", "f1", "f2", "f3", "f4", "f5", "f6", "canonical"]
 
 
 def month_ends(data_end: pd.Timestamp, n: int) -> list[pd.Timestamp]:
@@ -37,6 +42,10 @@ def main() -> None:
     ap.add_argument("--months", type=int, default=None, help="default: the archive's keep_previous")
     args = ap.parse_args()
     n = args.months or int(models_config()["archive"]["keep_previous"])
+    for name, cmd in STEPS:
+        if name in DATA_STEPS and CONDITIONS.get(name, lambda: True)():
+            print(f"\n===== {name}: python {' '.join(cmd)}", flush=True)
+            subprocess.run([sys.executable, *cmd], cwd=REPO, check=True)
     canonical = pd.read_parquet(canonical_path(), columns=["date", "visits_raw"])
     data_end = canonical.loc[canonical["visits_raw"].notna(), "date"].max()
     dates = month_ends(data_end, n)
