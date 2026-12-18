@@ -1,0 +1,7 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+# Review notebooks are documentation (keeps the language bar on the code)
+*.ipynb linguist-documentation
+# Sample data files are binary
+*.xlsx binary
+*.parquet binary

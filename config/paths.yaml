@@ -1,0 +1,27 @@
+# All paths are relative to the data root: DATA_ROOT (environment or .env), else the bundled sample in data/sample/.
+# Code and data live apart: in production the code is in git and the data in a shared drive.
+# Only folders that exist. Add a key when a new source or output folder is created.
+
+raw:
+  operational:      raw/operational/       # BI export: traffic in/out + transactions
+  store_master:     raw/store_master/      # StoreMasterData, ValidTrafficStoreList, StoreEvents
+  calendar:         raw/calendar/
+  promotions:       raw/promotions/
+  benchmark_index:  raw/benchmark_index/   # reporting only, not a forecasting feature
+  weather:          raw/weather/           # discarded as a feature, kept for the inventory
+  campaigns:        raw/campaigns/         # discarded as a feature, kept for the inventory
+
+processed:
+  features:         processed/features/
+  canonical:        processed/canonical/
+
+models:             models/
+
+outputs:
+  forecasts:        outputs/forecasts/             # production/<run_id>/ (latest), production/archive/<run_id>/, one_off/
+  evaluation:       outputs/evaluation/            # leaderboard.csv
+  backtest:         outputs/evaluation/backtest/   # <model>/<run_id>/predictions.parquet + run.yaml
+  live:             outputs/evaluation/live/       # live monitoring: live_wape.csv, alerts.csv (evaluation/live.py)
+  logs:             outputs/logs/                  # run_monthly.py logs
+  ad_hoc:           outputs/ad_hoc/                # hand-made files and ad hoc analyses; the archive step moves
+                                                   # any file a run did not write here (C2, 2026-12-10)

@@ -1,0 +1,23 @@
+# Python 3.12 or newer (A4, 2026-12-08): pip cannot check it, so data/io.py stops on an older one.
+# Minimums, for development and trying newer versions. Production and handover install requirements-lock.txt
+# (the exact versions the forecast is proven on).
+# Add a package when the first code that needs it lands.
+pandas>=2.2
+openpyxl>=3.1
+xlsxwriter>=3.0
+pyarrow>=14.0
+pyyaml>=6.0
+python-dotenv>=1.0
+numpy>=1.26
+pytest>=8.0
+matplotlib>=3.8
+jupyter>=1.0
+nbconvert>=7.0
+statsforecast>=2.0
+joblib>=1.3
+scikit-learn>=1.5
+plotly>=5.18
+python-dateutil>=2.8
+lightgbm>=4.0
+xgboost>=3.0
+holidays>=0.50       # the sample calendar (scripts/sample_calendar.py)

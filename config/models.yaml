@@ -1,0 +1,268 @@
+# Step 5 models and backtest (design: docs/DECISIONS.md §5-6, approved 2026-10-26).
+# One block per model; add a block when the model's file lands.
+
+# Horizon bands: the one definition for the whole pipeline (F4 profiles, models, backtest, forecast, monitoring,
+# Excel), read through data/io.py bands() / horizon_days() (review fix C8, Juan 2026-12-10). Horizon h = target
+# date - forecast date, in days; h = 1 is the day after the forecast date. The horizon (548 days, 18 months) is
+# Far's last day.
+bands:
+  near: [1, 28]
+  mid: [29, 364]
+  far: [365, 548]
+
+backtest:
+  first_forecast_date: 2024-11-30   # first month-end whose training data has lag_1y and Mid profiles
+  last_forecast_date: auto          # auto = last month-end before the last data day
+
+models:
+  seasonal_naive:
+    class: modelling.m0_seasonal_naive.SeasonalNaive
+    # Same weekday last year (Easter-aligned; same date on 23-31 Dec), 7 days earlier, then two years back; each only
+    # where its age allows the horizon (the design matrix nulls the rest)
+    lags: [lag_1y, lag_1y_alt, lag_2y, lag_2y_alt]
+    # No usable lag: recent level at the forecast date, moved like the country moved a year
+    # earlier (median over at least min_stores stores); without that, x the store's weekday index
+    level: [as_of_mean_28d, as_of_mean_91d, as_of_mean_364d, as_of_mean_7d]
+    min_stores: 3
+
+  mstl_ets:
+    class: modelling.m1_mstl_ets.MstlEts
+    # Per store, on log(visits): one 52-week shape (it holds the weekdays too; a separate weekly
+    # season drifted and lost to m0, 2026-10-27), the rest forecast by ETS with a damped trend only
+    season_length: 364
+    # Days that take F2's aligned earlier day's shape (the rule m0's lags use): christmas
+    # (23-31 Dec, same calendar date). easter is available but made m1 worse (2026-10-27)
+    align: [christmas]
+    ets_model: ZZN
+    damped: true
+    min_history_days: 365   # shorter stores fall back to seasonal-naive
+    n_jobs: -1              # stores fitted in parallel, all cores
+
+  arima_fourier:
+    class: modelling.m2_arima_fourier.ArimaFourier
+    # Per store, on log(visits), two steps (experiments/m2_design.py, 3 rounds, 2026-10-27/28):
+    # a regression on calendar inputs fitted on target days only, then AutoARIMA on what it leaves
+    waves: 10                  # yearly sine/cosine pairs (10 = 20 > 5)
+    weekday_waves: 2           # the weekday pattern drifts through the year (weekday x 2 yearly waves)
+    ridge_weekday_waves: 5.0   # light shrinkage on those: without it a 14-month store blew up
+    december_weekday: true     # December gets its own weekday pattern
+    holiday_as_sunday: true    # a public holiday counts as a Sunday; its own effect on top (Mid holidays 0.40 -> 0.17)
+    arima_d: 1                 # the latest run above or below normal carries forward
+    min_history_days: 730      # two of each Easter, Christmas, holiday; with one year m2 lost to m0 (Mid 0.221 vs 0.134)
+    min_days_per_month: 7      # target days needed in every calendar month: the waves are free where the year was never seen
+    n_jobs: -1
+
+  ridge:
+    class: modelling.m3_ridge.RidgeGlobal
+    # Global, one per band, on log(visits) (2026-10-26/30). Training rows: past origins replayed
+    # (design_matrix.training_frame). Encoding is inside the model only
+    origin_freq: ME            # month-end origins, the backtest's rule; W-SUN would give Near ~4x the rows
+    # x training rows; picked per band on the holdout. Anchored, 1e-2 (the old top) won every band, then far
+    # picked 1.0 (review 2026-10-30): widened twice. No holdout to choose on -> the largest (closest to m0).
+    # 30 to 1000 tested 2026-12-16: never picked for far on any date, so the list ends at 10
+    alphas: [1.0e-5, 1.0e-4, 1.0e-3, 1.0e-2, 1.0e-1, 1.0, 10.0]
+    holdout_days: 91           # alpha is scored on the last 91 days of targets before the forecast date
+    # The forecast starts from the band's last-year value (the first of the list present) and Ridge
+    # learns only the correction; rows without one are not trained on and go to m0 (2026-10-30, Juan).
+    # Mixing rows with and without it counted Christmas twice: a missing flag shifts the level only
+    # (Mid Oct-Dec +20-31% on 2025-09-30). Without the anchor, a fixed store effect carried the old level
+    # Every band starts from the raw day; the smoothed value is an input only. As Mid's anchor (round 4 on
+    # 3 dates: 0.157 -> 0.154) it lost on all 23 (round 5, 2026-10-31): Mid 0.1487 vs 0.1466, holidays 0.300
+    # vs 0.245, Christmas 0.242 vs 0.188 (a 5-week median removes last year's holiday). Smoothed only on
+    # ordinary days: 0.1474
+    anchor:
+      near: [lag_1y, lag_1y_alt]
+      mid: [lag_1y, lag_1y_alt]
+      far: [lag_2y, lag_2y_alt]
+    # log: level-like, so log(visits) is close to a sum of them; nulls -> 0 + a missing flag.
+    # F4 profiles left out (2026-10-30): they exist only from 2025, so no training Q4 ever had them
+    log_inputs: [lag_1y, lag_1y_alt, lag_1y_smooth, lag_2y, lag_2y_alt, lag_2y_smooth, as_of_last,
+                 as_of_mean_7d, as_of_mean_28d, as_of_mean_91d, as_of_mean_364d, as_of_tx_mean_7d,
+                 as_of_tx_mean_28d, as_of_yoy_28d, as_of_yoy_91d, as_of_yoy_364d]
+    # cal_*: what last year's (two years') matching day was (F2, 2026-10-30): round 4 near 0.151 -> 0.149,
+    # mid 0.160 -> 0.157 with the smoothed lags; full backtest far holiday neighbours 0.310 -> 0.256
+    numeric_inputs: [h, nsqm, latitude, longitude, days_since_opening, closes_sundays, is_public_holiday,
+                     is_regional_holiday, day_before_holiday, day_after_holiday, bridge_day,
+                     promo_active, promo_tier, lag_1y_promo_active, lag_1y_promo_tier,
+                     lag_2y_promo_active, lag_2y_promo_tier,
+                     cal_1y_is_public_holiday, cal_1y_is_regional_holiday, cal_1y_day_before_holiday,
+                     cal_1y_day_after_holiday, cal_1y_bridge_day,
+                     cal_2y_is_public_holiday, cal_2y_is_regional_holiday, cal_2y_day_before_holiday,
+                     cal_2y_day_after_holiday, cal_2y_bridge_day]
+    # one-hot; event distances one column per day (null = far from the event). Left out: iso_week and
+    # day_of_year (week_index carries them)
+    categorical_inputs: [store, country, location_type, weekday, month, holiday_name, shopping_event,
+                         school_holiday, promo_offer, days_to_easter, days_to_christmas, days_to_black_friday,
+                         cal_1y_holiday_name, cal_1y_shopping_event, cal_1y_school_holiday,
+                         cal_2y_holiday_name, cal_2y_shopping_event, cal_2y_school_holiday]
+    # One effect per segment and day type (experiments/m3_design.py round 3, 2026-10-30): Mid 0.164 -> 0.160,
+    # bias +5.3% -> +4.3%. Horizon x trend/level was tested too and did not help (0.167): left out
+    interactions: [[country, weekday], [country, month], [country, holiday_name], [country, school_holiday],
+                   [country, days_to_easter], [country, days_to_christmas], [country, days_to_black_friday],
+                   [location_type, weekday], [location_type, month], [location_type, days_to_christmas],
+                   [location_type, school_holiday], [country, cal_1y_holiday_name], [country, cal_2y_holiday_name]]
+
+  lightgbm: &m4                # &m4: m5 (xgboost, below) takes over this block
+    class: modelling.m4_lightgbm.LightGBMGlobal
+    # Global, one per band, on log(visits); built step by step, decisions in docs/LIGHTGBM.md.
+    # Training rows as m3 (design_matrix.training_frame), month-end origins (step 2a)
+    origin_freq: ME
+    # Starting point per band (step 5 test 2, 2026-11-10). Empty = none (C): the trees learn log(visits),
+    # last year is an input only; validation entity-day WAPE vs A, Near 0.0882 vs 0.0936, Mid 0.0861 vs 0.0891.
+    # Far starts from two years back (A), the correction learned: on days with that value 0.0990 vs C 0.1099
+    anchor:
+      near: []
+      mid: []
+      far: [lag_2y, lag_2y_alt]
+    # Number of trees by early stopping on the last 91 days before the forecast date (step 3)
+    holdout_days: 91
+    max_trees: 5000
+    patience: 100              # stop after 100 trees without a better holdout WAPE
+    # Bias factor (actual / fitted on the training rows, 1.01-1.02) off (step 5 test 5, 2026-11-10): a constant
+    # that cannot know the year's direction. Validation entity-day without -> with: Near 0.0887 -> 0.0914,
+    # Mid 0.0866 -> 0.0885, Far 0.0957 -> 0.0951. Still computed and stored as a diagnostic (factor_seen)
+    bias_factor: false
+    # Tree shape from the step 4 grid (18 shapes per band), frozen for every forecast date: 15 leaves, 800 rows
+    # per leaf, squared error. Validation entity-day WAPE, ours vs the best shape: on Sep-Nov 2024 Near 0.0668
+    # (best), Mid 0.0884 vs 0.0868; on Jul-Sep 2025 Near 0.0659 vs 0.0643, Mid 0.0676 (best), Far 0.0701 vs 0.0687.
+    # Smallest train-validation gap among the leaders. The rest fixed in step 3. bagging_fraction needs bagging_freq
+    params: {objective: regression, num_leaves: 15, min_child_samples: 800, learning_rate: 0.05,
+             feature_fraction: 0.8, bagging_fraction: 0.8, bagging_freq: 1, seed: 0, deterministic: true,
+             force_col_wise: true}
+    # 63 inputs used as they are (step 2c). Left out: the F4 profiles (weekday_index, week_index), which
+    # exist only from 2025, so "profile empty" would act as a hidden clock (a step 5 test)
+    numeric_inputs: [h, nsqm, latitude, longitude, days_since_opening, closes_sundays,
+                     weekday, iso_week, month, day_of_year,
+                     is_public_holiday, is_regional_holiday, day_before_holiday, day_after_holiday, bridge_day,
+                     days_to_easter, days_to_christmas, days_to_black_friday,
+                     cal_1y_is_public_holiday, cal_1y_is_regional_holiday, cal_1y_day_before_holiday,
+                     cal_1y_day_after_holiday, cal_1y_bridge_day,
+                     cal_2y_is_public_holiday, cal_2y_is_regional_holiday, cal_2y_day_before_holiday,
+                     cal_2y_day_after_holiday, cal_2y_bridge_day,
+                     lag_1y, lag_1y_alt, lag_1y_smooth, lag_2y, lag_2y_alt, lag_2y_smooth,
+                     as_of_last, as_of_mean_7d, as_of_mean_28d, as_of_mean_91d, as_of_mean_364d,
+                     as_of_tx_mean_7d, as_of_tx_mean_28d, as_of_yoy_28d, as_of_yoy_91d, as_of_yoy_364d,
+                     promo_active, promo_tier, lag_1y_promo_active, lag_1y_promo_tier,
+                     lag_2y_promo_active, lag_2y_promo_tier]
+    categorical_inputs: [store, country, location_type, holiday_name, shopping_event, school_holiday, promo_offer,
+                         cal_1y_holiday_name, cal_1y_shopping_event, cal_1y_school_holiday,
+                         cal_2y_holiday_name, cal_2y_shopping_event, cal_2y_school_holiday]
+    # Ratios the trees cannot build (step 5 test 4, 2026-11-10): "was the day two years back special?", for Far,
+    # which starts from it. Validation entity-day Far 0.0990 -> 0.0957 (better in both sets), Near/Mid ties.
+    # Empty where either side is. The other ratios tested (last year vs smooth, lags vs level) did not help
+    ratio_inputs:
+      lag_2y_vs_smooth: [lag_2y, lag_2y_smooth]
+
+  xgboost:
+    # m5, decisions in docs/XGBOOST.md. m4's design as it is (Juan, 2026-11-12): every key of the lightgbm block
+    # (training rows, anchor, holdout and early stopping, bias_factor, inputs, ratio_inputs) via the merge below;
+    # only class, params and params_by_band are m5's own
+    <<: *m4
+    class: modelling.m5_xgboost.XGBoostGlobal
+    # Step 3 grid (12 settings per band, validation Sep-Nov 2024 and Jul-Sep 2025, m4 as reference). The soft brake
+    # in every band: leaves down to 100 rows, shrunk by lambda 100 (a leaf of n rows keeps n / (n + 100) of its
+    # correction). Entity-day WAPE vs m4: Near depth 8 -0.0062 / -0.0058 (wins), Mid +0.0005 / +0.0006 (tie),
+    # Far leaf-wise 15 -0.0004 (tie; depth 8 +0.0036). The rest at m4's values (eta = learning_rate, subsample =
+    # bagging_fraction, colsample_bytree = feature_fraction, 255 bins)
+    params: {objective: "reg:squarederror", eta: 0.05, subsample: 0.8, colsample_bytree: 0.8, tree_method: hist,
+             max_bin: 255, seed: 0, min_child_weight: 100, lambda: 100, grow_policy: depthwise, max_depth: 8}
+    params_by_band:
+      far: {grow_policy: lossguide, max_leaves: 15, max_depth: 0}
+
+  production:
+    # Level correction per entity after the model: block `level_correction` at the end of this file.
+    # Plan step 6, recipe G (Juan, 2026-11-19; experiments/step6_combine.py, docs/DECISIONS.md section 7). Near/Mid: m5,
+    # with the 50/50 average of m5 and m2 on Easter +-7 and public holidays, where m2 is strongest (Mid holidays
+    # 0.154 -> 0.116 entity-day on m2's own store-days; holidays on 23-31 Dec stay with m5, as all of Christmas);
+    # Far (Juan, 2026-11-25): m5, m2 and m3 Ridge, a third each, on every day; on the data to 2026-11-18 headline
+    # entity-day 0.0748 vs the m5/m2 average 0.0801, better on public holidays and Easter, never > 0.002 worse on a
+    # forecast date (m3 alone loses on public holidays). Each member's gaps are filled by seasonal-naive before
+    # averaging. Backtest from the members' saved runs:
+    # python modelling/backtest.py --model production --from-runs
+    class: modelling.combine.Combination
+    members: [xgboost, arima_fourier, ridge]   # the first is the main model
+    weights:                                   # per band, where the rule says blend; a member not named has 0
+      near: {xgboost: 0.5, arima_fourier: 0.5}
+      mid: {xgboost: 0.5, arima_fourier: 0.5}
+      far: {xgboost: 0.3333333333333333, arima_fourier: 0.3333333333333333, ridge: 0.3333333333333334}
+    blend_on: {near: [easter, public_holiday], mid: [easter, public_holiday], far: all}
+    easter_window: 7
+
+level_correction:
+  # Plan step 7 (Juan, 2026-11-25): per entity, after the model; modelling/level_correction.py.
+  # experiments/step7_level_correction.py: symmetric made every band worse; up-only with half the gap about neutral on
+  # the headline (Near 0.0639 -> 0.0640, Mid 0.0646 -> 0.0648) with the bias nearer 0; Far left out (already high).
+  # Full gap where a store of the entity closed in the last year (DK 2026: the stores left took part of the traffic).
+  # Evidence (Juan, 2026-12-07, monthly runs): the kept production runs (latest + archive) first, the latest backtest
+  # only on entity-days no live run has forecast. With the backtest alone the window empties ~3 months after its
+  # data end and the correction silently drops to 1.0; the backtest is now re-run only 1-2 times a year.
+  # C3 (Juan, 2026-12-10; experiments/c3_level_evidence.py): one evidence rule in backtest and production, forecasts
+  # made at most 91 days ahead; and a correction only where a store closed in the last year (a change of trend the
+  # model cannot see). Headline entity-day: none 0.0638 / 0.0650, this 0.0642 / 0.0650 (Near / Mid).
+  # C4 (Juan, 2026-12-14; experiments/c4_far_edge.py): Far too. Stopping at Far put a step in the Excel (DK x1.08:
+  # Dec 2027 -12.9%, Jan-May 2028 -5% to -11% vs a year earlier, a model edge, not a forecast); with Far: -7.7%, then
+  # -4% to +3%. A fade over Mid's last weeks kept Far's drop. Backtest: no difference (no closure-driven factor on any
+  # date whose Far is scored).
+  # Limit (Juan, 2026-12-16; experiments/c3_closure_size.py): after a closure the increase is at most what the closed
+  # stores had (share of the entity's traffic over their last window_days days with traffic). ES 3.4% -> 2.2%, DK as is.
+  evidence: live             # live (runs, else backtest) | backtest
+  models: [production]       # models whose backtest and forecast are corrected
+  window_days: 91            # evidence: the model's earlier forecasts of the last 91 days
+  max_ahead_days: 91         # ... made at most this many days before the day they forecast
+  shrink: 0.0                # share of the gap corrected: none without a closure (C3; it was 0.5)
+  shrink_after_closure: 1.0  # ... all of it where a store of the entity closed within closure_days
+  closure_days: 365
+  cap: 0.10                  # factor within 1 +- cap
+  up_only: true              # never lowers the forecast
+  bands: [near, mid, far]
+
+reliability:
+  # Plan step 7d (2026-11-25): ranges from the model's backtest errors; modelling/reliability.py.
+  # experiments/step7_ranges.py: pooled 80% ranges held 78-85% of later forecast dates' periods.
+  coverage: 0.8                      # low/high = the 10th/90th percentile of actual / forecast
+  from_forecast_date: 2025-04-30     # backtest forecast dates used (as the headline: closer to production);
+                                     # = monitoring.headline_from (D6: one date, tests/test_live.py checks)
+  min_days: {day: 1, week: 4, month: 14}   # shorter periods (cut by the band edges) left out
+
+level_shift:
+  # Review fix B2 (Juan, 2026-12-09): checked before every forecast run, modelling/forecast.py level_shifts. A store's
+  # like-for-like change over the last `weeks` (valid days matched 364 days back) against its country's: from `warn`
+  # it is listed in the printout and run.yaml; from `stop` the run stops before fitting until a person decides once
+  # per store: a broken sensor -> EXCLUDED_STORES in f1_operational_clean.py with a reason; a real change (a
+  # refit, a new neighbour) -> `accepted` below, so the run continues. The 2026-12-01 data: store 5%-95% range
+  # -12% to +13%; only GB011019 beyond 25% (-44% vs its country, excluded 2026-12-09).
+  weeks: 8
+  min_days: 20               # fewer matched days: not measured (new or recently reopened stores)
+  warn: 0.25
+  stop: 0.40
+  accepted: {}               # STORE: "why the change is real (who, YYYY-MM-DD)"; remove once it is back under warn
+
+archive:
+  # Plan step 8 (Juan, 2026-12-07): after each new run, every other run moves to <model>/archive/ (outputs and the
+  # fitted model alike); older ones are deleted. modelling/runs.py.
+  # C2 (Juan, 2026-12-10): the archive keeps the latest run of each period (by the run's forecast date) for the last
+  # keep_previous periods before the current run's; earlier runs of the current run's period go. Monthly runs: the
+  # last 5 months, enough for live WAPE and the 91-day level-correction evidence. A daily cloud run would set the
+  # period (and count) so the history still spans months. Files a run did not write go to outputs/ad_hoc/ first.
+  # One-off runs (forecast.py --one-off NAME) go to outputs/forecasts/one_off/ and are never archived or deleted.
+  models: [production]
+  period: month              # month | week (ISO) | day
+  keep_previous: 5           # periods kept before the current run's
+
+output_checks:
+  # Review fix E1 (Juan, 2026-12-15): checks on each production run's outputs, modelling/output_checks.py, written to
+  # run.yaml. Integrity and Excel = parquet stop the run; these thresholds only warn (a person reads them, notebook 03).
+  revision_bands: [near, mid]   # months this run holds in these bands are compared with the previous run's forecast
+  revision_max: 0.05            # entity-month change vs the previous run (Juan, 2026-12-15: 3% was tight once new
+                                # data or a disruption moves a month)
+  lfl_max: 0.10                 # entity-month like-for-like vs last year, months fully forecast
+  edge_days: 28                 # days each side of a band edge (holidays and 20 Dec - 6 Jan left out)
+  edge_step_max: 0.05           # year-on-year step across a band edge
+
+monitoring:
+  # Plan step 8 (Juan, 2026-12-07): evaluation/live.py, notebooks/04_forecast_monitoring.ipynb.
+  model: production
+  headline_from: 2025-04-30   # the backtest's recent forecast dates, as the headline WAPE (open item s, 2026-11-19);
+                              # = reliability.from_forecast_date (D6: kept equal by tests/test_live.py)
+  alert_bands: [near, mid]    # Far days are scored only a year after a run
+  alert_min_days: 14          # a run's band is checked once it has this many scored days (the month range's minimum)

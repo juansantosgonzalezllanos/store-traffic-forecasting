@@ -1,0 +1,55 @@
+# Data: everything under data/ is local, except the committed synthetic sample (raw files only)
+data/*
+!data/sample/
+data/sample/*
+!data/sample/raw/
+data/sample/raw/**/~$*
+
+# Data files outside the sample never belong in git
+*.csv
+*.xlsx
+*.xls
+*.parquet
+*.feather
+!data/sample/raw/**/*.xlsx
+!data/sample/raw/**/*.parquet
+
+# Environment and credentials
+.env
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Exploration scripts and their outputs (kept outside the repo)
+experiments/
+
+# Model artefacts
+*.pkl
+*.joblib
+*.cbm
+*.lgbm
+*.txt.model
+
+# IDE and OS
+.vscode/
+.idea/
+.claude/
+.DS_Store
+Thumbs.db
+
+# Backups the pipeline writes next to the sample files
+data/sample/raw/calendar/disruptions_backup.xlsx
+data/sample/raw/store_master/StoreEvents_backup_*.parquet
