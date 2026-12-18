@@ -69,6 +69,7 @@ The sample's raw files are committed in `data/sample/raw/`; everything the pipel
 ```bash
 python modelling/backtest.py --model seasonal_naive   # likewise mstl_ets, arima_fourier, ridge, lightgbm, xgboost
 python modelling/backtest.py --model production --from-runs
+python scripts/replay_monthly_runs.py                 # monthly runs as of the last 5 month-ends: history for monitoring
 python run_monthly.py                                 # the production forecast, archive, monitoring, notebooks 01/03/04
 python -m jupyter nbconvert --to notebook --execute --inplace notebooks/02_model_comparison.ipynb   # likewise m1 ... m5
 python scripts/results_table.py                       # the sample table below
@@ -99,11 +100,14 @@ Total-day WAPE of the production recipe: 5.3% Near, 5.0% Mid, 8.0% Far. On the h
 | m1 MSTL+ETS | 0.075 / 0.078 / 0.116 | 0.129 / 0.134 / 0.170 | 0.054 / 0.057 / 0.093 |
 | m2 ARIMA-Fourier | 0.062 / 0.066 / 0.106 | 0.115 / 0.118 / 0.155 | 0.040 / 0.041 / 0.084 |
 | m3 Ridge | 0.065 / 0.075 / 0.113 | 0.113 / 0.128 / 0.169 | 0.044 / 0.050 / 0.088 |
+| m4 LightGBM | 0.057 / 0.057 / 0.114 | 0.104 / 0.109 / 0.163 | 0.035 / 0.032 / 0.087 |
+| m5 XGBoost | 0.056 / 0.060 / 0.126 | 0.104 / 0.115 / 0.174 | 0.035 / 0.035 / 0.101 |
+| **Production** | **0.056 / 0.060 / 0.109** | 0.104 / 0.115 / 0.158 | 0.035 / 0.036 / 0.086 |
 
-Sample backtest, all forecast dates (25 Near, 24 Mid, 13 Far; 441,042 scored store-days). WAPE, lower is better. Reproduce: the backtests, then `python scripts/results_table.py`.
+Sample backtest, all forecast dates (25 Near, 24 Mid, 13 Far; 441,042 scored store-days). WAPE, lower is better. Production recipe bias: near +0.3%, mid +2.1%, far +8.0%. Reproduce: the backtests, then `python scripts/results_table.py`.
 <!-- sample-results:end -->
 
-The sample is smoother than real traffic, so every model scores better on it and the gaps between models are smaller; read it as proof that the pipeline runs end to end, not as a measure of the method.
+The sample is smoother than real traffic from day to day, so Near and Mid score better than in production (about 0.06 entity-day against 0.07). Far does not: the synthetic markets drift down, which two years back cannot see (Far bias +8%), and XGBoost alone is the weakest model there. The Far blend with ARIMA-Fourier and Ridge takes it from 0.126 to 0.109, which is why the recipe blends that band. Read the sample as proof that the pipeline runs end to end, not as a measure of the method.
 
 ## Tailored to the business
 

@@ -30,3 +30,11 @@ def test_a_failing_check_still_writes_the_summary(tmp_path, monkeypatch):
 def test_a_failed_step_keeps_its_own_message():
     assert run_monthly.failure_message("forecast", RuntimeError("step 'forecast' failed (exit 1)")) == \
         "step 'forecast' failed (exit 1)"
+
+
+def test_monitoring_notebook_waits_for_scored_days(tmp_path, monkeypatch):
+    """A first run has nothing to monitor: notebook 04 is skipped with the reason, not failed."""
+    monkeypatch.setattr(run_monthly, "output_dir", lambda key: tmp_path)
+    assert not run_monthly.live_scores_exist()
+    (tmp_path / "live_wape.csv").write_text("run_id\n", encoding="utf-8")
+    assert run_monthly.live_scores_exist()

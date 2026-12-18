@@ -226,13 +226,20 @@ def backtest_evidence(model_name: str) -> tuple[Path, pd.DataFrame]:
     return run_dir, pd.read_parquet(run_dir / "predictions.parquet")
 
 
+def empty_evidence() -> pd.DataFrame:
+    """Evidence with no rows but the right types, so the date arithmetic downstream works on a first run."""
+    return pd.DataFrame({"forecast_date": pd.Series(dtype="datetime64[ns]"), "entity": pd.Series(dtype=object),
+                         "date": pd.Series(dtype="datetime64[ns]"), "yhat": pd.Series(dtype=float),
+                         "visits": pd.Series(dtype=float)})
+
+
 def live_evidence(model_name: str, canonical: pd.DataFrame, o: pd.Timestamp) -> tuple[pd.DataFrame, list[str]]:
     """Entity-day evidence from the kept runs made before o (the forecasts the business got; the latest per forecast
     date, C1) and their run ids."""
     runs = load_runs(model_name)
     runs = runs[runs["forecast_date"] < o]
-    if runs.empty:
-        return pd.DataFrame(columns=["forecast_date", "entity", "date", "yhat", "visits"]), []
+    if runs.empty:   # the first run: no kept run yet, evidence from the backtest only
+        return empty_evidence(), []
     return evidence_from(with_actuals(runs, canonical)), sorted(runs["run_id"].unique())
 
 

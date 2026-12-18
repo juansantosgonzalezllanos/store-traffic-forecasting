@@ -66,8 +66,12 @@ Every store list and rule in `data/feature_engineering/f1_operational_clean.py` 
 
 Store ids keep the production shape (entity code + store number: `DK011003` is store 1003 of entity `DK01`), because the code reads the entity from the first four characters and the country from the first two. Store names are invented (`<city> <descriptor>`), on public city coordinates and postal codes.
 
+## A history of monthly runs
+
+On real data the monthly runs accumulate: each new forecast learns its level correction from the runs the business already received, and monitoring scores them against what happened. A fresh sample has none, so `python scripts/replay_monthly_runs.py` makes one production run as of each of the last five month-ends (July to November 2026), with the archive step after each, before `run_monthly.py` makes the run from the data end. Each replayed run fits only on data up to its own forecast date (the backtest's `forecast_at`); two things come from today's view, as in the backtest: the 80% ranges (from the latest backtest) and the store exclusions in F1. Without the replay the pipeline still runs; monitoring reports that no run has scored days yet and notebook 04 is skipped.
+
 ## What the sample is and is not
 
 - It reproduces the **shape** of the production data and its problems, so the pipeline, the tests and the notebooks run end to end and every rule fires.
-- It does not reproduce the **difficulty** of real traffic: the sample is smoother and more regular, so models score better on it than in production, and the gaps between models are smaller. Results on the sample show how the pipeline works; the production results (quoted in the README and in `docs/DECISIONS.md`) are the ones that say how good the method is.
+- It does not reproduce the **difficulty** of real traffic: day to day it is smoother, so Near and Mid score better than in production; its markets drift down in ways two years back cannot see, so Far scores about as in production, with a larger bias. Results on the sample show how the pipeline works; the production results (quoted in the README and in `docs/DECISIONS.md`) are the ones that say how good the method is.
 - The calendar's public holidays are real; its school breaks are typical national patterns, not official regional dates.

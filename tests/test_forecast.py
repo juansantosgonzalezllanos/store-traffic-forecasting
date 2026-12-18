@@ -224,3 +224,15 @@ def test_uncommitted_code_stops_a_run_but_not_a_one_off(capsys):
     check_code_committed(dirty, one_off=True)
     assert "WARNING" in capsys.readouterr().out
     check_code_committed({"commit": "d150b7b", "dirty": False, "changed": []}, one_off=False)   # clean: goes on
+
+
+def test_the_first_run_has_no_live_evidence_and_still_corrects():
+    """No kept run yet (a first production run): the empty live evidence keeps its date types, so the horizon rule
+    and the merge with the backtest's evidence work."""
+    from modelling.level_correction import merge_evidence, recent_forecasts
+    live = recent_forecasts(fc.empty_evidence(), 91)
+    assert live.empty
+    bt = pd.DataFrame({"forecast_date": pd.to_datetime(["2026-10-31"]), "entity": ["DK01"],
+                       "date": pd.to_datetime(["2026-11-15"]), "yhat": [100.0], "visits": [110.0]})
+    merged = merge_evidence(live, recent_forecasts(bt, 91))
+    assert merged["source"].tolist() == ["backtest"]

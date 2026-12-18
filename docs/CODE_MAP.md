@@ -37,7 +37,7 @@ Where to start: the monthly run (section 1) is the whole pipeline in order. [`mo
 
 | Module | What it does | Used by | Tests | Config | Data | Step |
 |---|---|---|---|---|---|---|
-| [`run_monthly.py`](../run_monthly.py) | The monthly production run in one command (plan step 8, Juan 2026-12-07). The run book is docs/operations.md; this script is its steps 2-6. | `generate_code_map` | `test_run_monthly.py` | – | `outputs/logs`, `raw/store_master` | – |
+| [`run_monthly.py`](../run_monthly.py) | The monthly production run in one command (plan step 8, Juan 2026-12-07). The run book is docs/operations.md; this script is its steps 2-6. | `generate_code_map` | `test_run_monthly.py` | – | `outputs/evaluation/live`, `outputs/logs`, `raw/store_master` | – |
 
 ### `data/sources/`: Source builders: raw files the business keeps, checked and completed
 
@@ -67,7 +67,7 @@ Where to start: the monthly run (section 1) is the whole pipeline in order. [`mo
 
 | Module | What it does | Used by | Tests | Config | Data | Step |
 |---|---|---|---|---|---|---|
-| [`data/io.py`](../data/io.py) | Shared loaders and paths for pipeline scripts. Import with the repo root on sys.path: `from data.io import ...`. | `build_canonical`, `f1_operational_clean`, `f2_calendar_events`, `f3_store_attributes`, `f4_seasonal_profiles`, `f5_lags`, `f6_promotions`, `build_disruptions`, `build_store_events`, `generate_raw_inventory`, `live`, `adjustments`, `backtest`, `forecast`, `forecast_report`, `m0_seasonal_naive`, `m1_mstl_ets`, `m2_arima_fourier`, `runs`, `run_monthly`, `readme_figures`, `results_table` | `test_bands.py`, `test_f1_operational_clean.py`, `test_io.py`, `test_runs.py` | `bands` | `processed/canonical`, `processed/features`, `raw/calendar`, `raw/operational`, `raw/promotions`, `raw/store_master` | – |
+| [`data/io.py`](../data/io.py) | Shared loaders and paths for pipeline scripts. Import with the repo root on sys.path: `from data.io import ...`. | `build_canonical`, `f1_operational_clean`, `f2_calendar_events`, `f3_store_attributes`, `f4_seasonal_profiles`, `f5_lags`, `f6_promotions`, `build_disruptions`, `build_store_events`, `generate_raw_inventory`, `live`, `adjustments`, `backtest`, `forecast`, `forecast_report`, `m0_seasonal_naive`, `m1_mstl_ets`, `m2_arima_fourier`, `runs`, `run_monthly`, `readme_figures`, `replay_monthly_runs`, `results_table` | `test_bands.py`, `test_f1_operational_clean.py`, `test_io.py`, `test_runs.py` | `bands` | `processed/canonical`, `processed/features`, `raw/calendar`, `raw/operational`, `raw/promotions`, `raw/store_master` | – |
 
 ### `modelling/`: Models, backtest and the production forecast
 
@@ -80,7 +80,7 @@ Where to start: the monthly run (section 1) is the whole pipeline in order. [`mo
 | [`modelling/forecast.py`](../modelling/forecast.py) | The production forecast (plan step 7b): the backtest's step for one forecast date, run into the future. | – | `test_forecast.py` | `archive`, `backtest`, `bands`, `level_correction`, `level_shift`, `output_checks`, `reliability` | `models`, `outputs/evaluation/backtest`, `outputs/forecasts`, `processed/canonical`, `processed/features`, `raw/calendar` | `forecast` |
 | [`modelling/forecast_report.py`](../modelling/forecast_report.py) | The business Excel of a production forecast run (plan step 7c, Juan 2026-11-25): outputs/forecasts/<model>/<run_id>/ forecast_<run_id>.xlsx. Called by forecast.py after each run; rebuild for an existing run with | `adjustments`, `forecast` | `test_adjustments.py`, `test_bands.py`, `test_forecast_report.py`, `test_reliability.py` | `level_correction`, `reliability` | `outputs/forecasts`, `processed/canonical` | – |
 | [`modelling/interface.py`](../modelling/interface.py) | The one interface every model follows, so the backtest can run any of them the same way. | `backtest`, `combine`, `forecast`, `m0_seasonal_naive`, `m1_mstl_ets`, `m2_arima_fourier`, `m3_ridge`, `m4_lightgbm` | `test_combine.py`, `test_leakage.py` | `bands` | – | – |
-| [`modelling/level_correction.py`](../modelling/level_correction.py) | Level correction per entity after the model (plan step 7, Juan 2026-11-25: "better a bit optimistic", tailored per entity, fuller where stores closed). Config block `level_correction` in config/models.yaml. | `backtest`, `forecast` | `test_level_correction.py`, `test_live.py` | `bands` | – | – |
+| [`modelling/level_correction.py`](../modelling/level_correction.py) | Level correction per entity after the model (plan step 7, Juan 2026-11-25: "better a bit optimistic", tailored per entity, fuller where stores closed). Config block `level_correction` in config/models.yaml. | `backtest`, `forecast` | `test_forecast.py`, `test_level_correction.py`, `test_live.py` | `bands` | – | – |
 | [`modelling/m0_seasonal_naive.py`](../modelling/m0_seasonal_naive.py) | m0: the floor every other model must beat, and their fallback where they cannot forecast. | – | `test_backtest.py`, `test_bands.py`, `test_forecast.py`, `test_m0_seasonal_naive.py` | `models.seasonal_naive` | – | – |
 | [`modelling/m1_mstl_ets.py`](../modelling/m1_mstl_ets.py) | m1: the first statistical benchmark. | – | `test_bands.py`, `test_m1_mstl_ets.py` | `models.mstl_ets` | – | – |
 | [`modelling/m2_arima_fourier.py`](../modelling/m2_arima_fourier.py) | m2: the second statistical benchmark. | – | `test_bands.py`, `test_m2_arima_fourier.py` | `models.arima_fourier` | – | – |
@@ -111,6 +111,7 @@ Where to start: the monthly run (section 1) is the whole pipeline in order. [`mo
 |---|---|---|---|---|---|---|
 | [`scripts/make_sample_data.py`](../scripts/make_sample_data.py) | Builds the synthetic sample: every raw file the pipeline reads, in the production format, for JSG Inc, a fictional retailer with 62 measured stores in five markets (DK01, ES01, GB01, IT01, SE01). Writes to DATA_ROOT/raw/ (default data/sample/raw/); deterministic for a given --seed. | – | – | – | – | – |
 | [`scripts/readme_figures.py`](../scripts/readme_figures.py) | Draws the README's figures in docs/img/ from the pipeline's own outputs, so they always show the latest run. | – | – | – | `outputs/evaluation`, `outputs/forecasts`, `processed/features` | – |
+| [`scripts/replay_monthly_runs.py`](../scripts/replay_monthly_runs.py) | Replays the monthly cadence on the sample: one production forecast as of each of the last N month-ends before the data end, each followed by the archive step, as if the forecast had been run every month. … | – | – | `archive` | `processed/canonical` | – |
 | [`scripts/results_table.py`](../scripts/results_table.py) | Writes the sample's backtest scoreboard into README.md, between the `sample-results` markers, from the latest run of each model in outputs/evaluation/leaderboard.csv. | – | – | – | `outputs/evaluation` | – |
 | [`scripts/sample_calendar.py`](../scripts/sample_calendar.py) | Builds the sample calendar (raw/calendar/calendar.xlsx) from public holiday rules: the same sheets and the same columns as the production calendar, one flag column per holiday, shopping event, school break or observance, with 1 on its days and empty elsewhere. | `make_sample_data` | – | – | – | – |
 
@@ -134,7 +135,7 @@ Where to start: the monthly run (section 1) is the whole pipeline in order. [`mo
 | [`tests/test_f4_seasonal_profiles.py`](../tests/test_f4_seasonal_profiles.py) | data/feature_engineering/f4_seasonal_profiles.py: weekday and week indices per store, pooled toward the country, minimum history per band, no Sunday index for Sunday-closed stores, and no data after the cutoff. | `f4_seasonal_profiles` |
 | [`tests/test_f5_lags.py`](../tests/test_f5_lags.py) | data/feature_engineering/f5_lags.py: last-year lags (same weekday, Easter-aligned, Christmas by date), smoothed lags, nulled source days, as-of means and the trend ratio, all past-only, and a gap in F1 stopping the build. | `f2_calendar_events`, `f5_lags` |
 | [`tests/test_f6_promotions.py`](../tests/test_f6_promotions.py) | data/feature_engineering/f6_promotions.py: one row per day 2023-2028, values from the file, days not in the file as no promotion, last year's promotion status, and a missing or broken file stopping the build. | `f6_promotions` |
-| [`tests/test_forecast.py`](../tests/test_forecast.py) | The production forecast (step 7b): it runs the backtest's code for one forecast date, past the data to the last band edge; entity and total add up to the stores; the checks before the run stop or flag what they should. | `backtest`, `forecast`, `m0_seasonal_naive`, `runs` |
+| [`tests/test_forecast.py`](../tests/test_forecast.py) | The production forecast (step 7b): it runs the backtest's code for one forecast date, past the data to the last band edge; entity and total add up to the stores; the checks before the run stop or flag what they should. | `backtest`, `forecast`, `level_correction`, `m0_seasonal_naive`, `runs` |
 | [`tests/test_forecast_report.py`](../tests/test_forecast_report.py) | The business Excel: actual to the data end then forecast, last year by weekday or calendar date, like-for-like only on store-days clean in both years, levels that add up, partial periods named. | `forecast_report` |
 | [`tests/test_io.py`](../tests/test_io.py) | data/io.py helpers: one parser for store lists typed in the disruptions file (review fix D4), and the config read as UTF-8 (review fix D3). | `f1_operational_clean`, `io`, `adjustments` |
 | [`tests/test_leakage.py`](../tests/test_leakage.py) | Past-only checks: a day's label must not depend on anything after that day, and a backtest model must not see anything after its forecast date. | `f1_operational_clean`, `f2_calendar_events`, `f5_lags`, `backtest`, `design_matrix`, `interface` |
@@ -179,7 +180,7 @@ Committed with their outputs; they read processed data and hold no pipeline logi
 | `level_correction` | `backtest`, `forecast`, `forecast_report` |
 | `reliability` | `forecast`, `forecast_report` |
 | `level_shift` | `forecast` |
-| `archive` | `forecast`, `runs` |
+| `archive` | `forecast`, `runs`, `replay_monthly_runs` |
 | `output_checks` | `forecast` |
 | `monitoring` | `live` |
 | `models.seasonal_naive` | `m0_seasonal_naive` (its `class`) |
@@ -225,7 +226,8 @@ Steps
     archive          modelling/runs.py: the previous runs move to archive/ (5 kept); safe to run again, so if it
                      stops (a folder OneDrive holds), wait and resume with --from archive
     monitoring       evaluation/live.py: the kept runs against what happened, bias alerts
-    notebook_01/03/04  re-run the review notebooks with their outputs (canonical, production forecast, monitoring)
+    notebook_01/03/04  re-run the review notebooks with their outputs (canonical, production forecast, monitoring;
+                     04 is skipped until a kept run has days that happened)
 ```
 
 ### `data/sources/build_disruptions.py`
@@ -1248,6 +1250,22 @@ Draws the README's figures in docs/img/ from the pipeline's own outputs, so they
 
     python scripts/readme_figures.py              # every figure whose inputs exist
     python scripts/readme_figures.py forecast     # one of: cleaning, backtest, forecast
+```
+
+### `scripts/replay_monthly_runs.py`
+
+```text
+scripts/replay_monthly_runs.py
+
+Replays the monthly cadence on the sample: one production forecast as of each of the last N month-ends before the data
+end, each followed by the archive step, as if the forecast had been run every month. Then run_monthly.py's forecast
+from the data end has kept runs to learn from (live evidence for the level correction) and to be scored against what
+happened (live monitoring, notebook 04). On real data the runs accumulate by themselves; this is for a fresh sample.
+
+    python scripts/replay_monthly_runs.py             # the archive's keep_previous month-ends (5)
+    python scripts/replay_monthly_runs.py --months 3
+
+Runs are production runs, so the code must be committed (forecast.py stops otherwise). Each takes a few minutes.
 ```
 
 ### `scripts/results_table.py`

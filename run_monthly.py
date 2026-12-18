@@ -27,7 +27,8 @@ Steps
     archive          modelling/runs.py: the previous runs move to archive/ (5 kept); safe to run again, so if it
                      stops (a folder OneDrive holds), wait and resume with --from archive
     monitoring       evaluation/live.py: the kept runs against what happened, bias alerts
-    notebook_01/03/04  re-run the review notebooks with their outputs (canonical, production forecast, monitoring)
+    notebook_01/03/04  re-run the review notebooks with their outputs (canonical, production forecast, monitoring;
+                     04 is skipped until a kept run has days that happened)
 """
 
 from __future__ import annotations
@@ -76,7 +77,14 @@ STEPS: list[tuple[str, list[str]]] = [
     ("notebook_03", notebook("03_production_forecast")),
     ("notebook_04", notebook("04_forecast_monitoring")),
 ]
-CONDITIONS = {"store_events": master_newer_than_events}
+def live_scores_exist() -> bool:
+    """Notebook 04 reads the monitoring files, which exist once a kept run has days that happened (not on a first
+    run, whose forecast starts at the data end)."""
+    return (output_dir("live") / "live_wape.csv").exists()
+
+
+CONDITIONS = {"store_events": master_newer_than_events, "notebook_04": live_scores_exist}
+SKIP_REASON = {"store_events": "nothing changed", "notebook_04": "no run has scored days yet"}
 
 
 def run_step(name: str, args: list[str], log: TextIO) -> float:
@@ -131,7 +139,7 @@ def main() -> None:
                     done.append((name, "skipped (--skip-tests)"))
                     continue
                 if name in CONDITIONS and not CONDITIONS[name]():
-                    done.append((name, "skipped (nothing changed)"))
+                    done.append((name, f"skipped ({SKIP_REASON.get(name, 'nothing changed')})"))
                     continue
                 print(f"\n===== {name}", flush=True)
                 done.append((name, f"ok, {run_step(name, cmd, log):.0f} s"))
