@@ -197,6 +197,8 @@ python -m pytest -q        # 308 tests, about a minute
 - [Raw data inventory](docs/RAW_DATA_INVENTORY.md) and [code map](docs/CODE_MAP.md) (both generated)
 - [Explainer deck](docs/traffic_forecast_explainer.pptx) · [Technical brief deck](docs/traffic_forecast_technical_brief.pptx)
 
+The design logs cite one-off analysis scripts under `experiments/`. They were run once on production data to settle a decision and are not part of this repository; their results are recorded in the logs.
+
 ## Roadmap
 
 Possible next steps, not built:
