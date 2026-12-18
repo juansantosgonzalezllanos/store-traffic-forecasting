@@ -6,9 +6,7 @@
 
 `Python` · `XGBoost` · `LightGBM` · `statsforecast (MSTL, ETS, AutoARIMA)` · `scikit-learn` · `pandas` · `pyarrow` · `Plotly` · `pytest`
 
-> **About this repository.** The forecast was designed for a multi-market retailer and runs there in production, monthly, as the business's traffic forecast. This public version is generalised: company names, store lists, data, internal documents and brand assets were removed, and the company is now **JSG Inc**, a fictional retailer. It ships with a **synthetic sample** (62 stores in five markets, 2023-2026) built by [`scripts/make_sample_data.py`](scripts/make_sample_data.py) in the production data format, with the data problems the code was written for. Results on the sample show how the pipeline works; they say nothing about any real retailer.
->
-> **Adapted from production, not a drop-in tool.** The code is the production code with the employer-specific parts generalised. Its settings reflect one company's needs (markets, horizon, holidays, the store lists, the monthly cadence); code comments and [`docs/DECISIONS.md`](docs/DECISIONS.md) quote the production evidence behind each decision. To use it on other data, see [Tailored to the business](#tailored-to-the-business).
+> **Data.** The repository runs end to end on a **synthetic sample**: 62 stores of JSG Inc, a fictional retailer, in five markets, 2023-2026, built by [`scripts/make_sample_data.py`](scripts/make_sample_data.py) with the counter problems the cleaning layer is designed for (broken and dark sensors, closures, refurbishments, history gaps). The same pipeline runs monthly in production on about 150 stores in five markets. Results from the two are reported separately below; code comments and [`docs/DECISIONS.md`](docs/DECISIONS.md) quote the production evidence behind each decision. To adapt it to other data, see [Design choices and where to change them](#design-choices-and-where-to-change-them).
 
 ---
 
@@ -78,7 +76,7 @@ python scripts/readme_figures.py                      # the figures below
 
 ## Results
 
-**In production** (about 150 stores, all 25 forecast dates; entity-day WAPE, the level the business plans on):
+**In production** (monthly runs on about 150 stores in five markets; backtest on all 25 forecast dates; entity-day WAPE, the level planning uses):
 
 | Model | Entity-day Near / Mid / Far | Store-day Near / Mid / Far |
 |---|---|---|
@@ -109,23 +107,23 @@ Sample backtest, all forecast dates (25 Near, 24 Mid, 13 Far; 441,042 scored sto
 
 The sample is smoother than real traffic from day to day, so Near and Mid score better than in production (about 0.06 entity-day against 0.07). Far does not: the synthetic markets drift down, which two years back cannot see (Far bias +8%), and XGBoost alone is the weakest model there. The Far blend with ARIMA-Fourier and Ridge takes it from 0.126 to 0.109, which is why the recipe blends that band. Read the sample as proof that the pipeline runs end to end, not as a measure of the method.
 
-## Tailored to the business
+## Design choices and where to change them
 
-The choices below came from the production company's needs. They are settings or explicit lists, so they can be changed in one place:
+Choices that depend on the use case. Each is a setting or an explicit list, so it can be changed in one place:
 
 | Choice | Why it was made | Where to change it |
 |---|---|---|
-| Markets: five entities, the country = the first two letters of the store id | The company's measured markets | `SCOPE` in `data/io.py`; `COUNTRIES` in F1/F2; `ENTITIES` and the region tables in `data/sources/build_disruptions.py` |
+| Markets: five entities, the country = the first two letters of the store id | The measured markets | `SCOPE` in `data/io.py`; `COUNTRIES` in F1/F2; `ENTITIES` and the region tables in `data/sources/build_disruptions.py` |
 | 18-month horizon in three bands (28 / 364 / 548 days) | The planning cycle; the bands follow which lags exist | `bands` in `config/models.yaml` (the one definition everything reads) |
 | Holidays, observances and school breaks per country | Shops close or change on them, differently per country | `raw/calendar/calendar.xlsx`; the mapping tables in `f2_calendar_events.py` (a new column stops the build until it is mapped) |
 | Store lists: excluded stores, history starts, in/out exemptions | Demonstrably broken sensors, each with a reason | `EXCLUDED_STORES`, `HISTORY_START`, `INOUT_EXEMPT` in `f1_operational_clean.py` |
-| Cleaning thresholds (10% in/out gap, 0.20 × level, staff floor 20 visits) | The reporting criterion and the company's counters | Constants at the top of `f1_operational_clean.py` |
+| Cleaning thresholds (10% in/out gap, 0.20 × level, staff floor 20 visits) | The reporting criterion and the counters' behaviour | Constants at the top of `f1_operational_clean.py` |
 | Sunday habits by last year in ES and DK | Seasonal and every-other-Sunday openings there | `SUNDAY_LAST_YEAR_ENTITIES` in `build_canonical.py` |
-| Promotion calendar shared by all markets, tiers 1-2 | How the company runs promotions | `raw/promotions/`, `f6_promotions.py` |
+| Promotion calendar shared by all markets, tiers 1-2 | One promotion calendar for every market | `raw/promotions/`, `f6_promotions.py` |
 | The recipe: m5, m2 on holidays and Easter, m3 in Far | Chosen on validation sets, confirmed on the backtest | `production` block in `config/models.yaml` |
-| Level correction only after a store closure, up-only | The stores left gain visitors the model cannot see; the business preferred optimism | `level_correction` block |
+| Level correction only after a store closure, up-only | The stores left gain visitors the model cannot see; planners preferred an optimistic correction | `level_correction` block |
 | Monthly runs, 5 months of archive, headline from April 2025 | The refresh cadence | `archive`, `monitoring`, `reliability` blocks |
-| The Excel's tabs (day, ISO week, month, quarter, period P1-P3, year) | How the business plans | `modelling/forecast_report.py` |
+| The Excel's tabs (day, ISO week, month, quarter, period P1-P3, year) | The planning periods | `modelling/forecast_report.py` |
 
 ## Outputs
 
@@ -197,7 +195,7 @@ python -m pytest -q        # 308 tests, about a minute
 - [Raw data inventory](docs/RAW_DATA_INVENTORY.md) and [code map](docs/CODE_MAP.md) (both generated)
 - [Explainer deck](docs/traffic_forecast_explainer.pptx) · [Technical brief deck](docs/traffic_forecast_technical_brief.pptx)
 
-The design logs cite one-off analysis scripts under `experiments/`. They were run once on production data to settle a decision and are not part of this repository; their results are recorded in the logs.
+The design logs cite one-off analysis scripts under `experiments/`. They were run on the production data to settle each decision; their results are recorded in the logs and the scripts are not included.
 
 ## Roadmap
 
